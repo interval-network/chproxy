@@ -295,7 +295,8 @@ func loadConfig() (*config.Config, error) {
 // changed
 func proxyConfigChanged(cfgCp *config.ConnectionPool, rp *reverseProxy) bool {
 	return cfgCp.MaxIdleConns != rp.maxIdleConns ||
-		cfgCp.MaxIdleConnsPerHost != rp.maxIdleConnsPerHost
+		cfgCp.MaxIdleConnsPerHost != rp.maxIdleConnsPerHost ||
+		cfgCp.IdleConnTimeout != rp.idleConnTimeout
 }
 
 func applyConfig(cfg *config.Config) error {

@@ -41,7 +41,7 @@ connection_pool:
   max_idle_conns: 100
   max_idle_conns_per_host: 2
   # Connection idle timeout must be < Clickhouse `keep_alive_timeout`.
-  idle_conn_timeout: 9
+  idle_conn_timeout: 9s
 
 server:
   <server_config> [optional]
