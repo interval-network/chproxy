@@ -1348,6 +1348,13 @@ func TestProxyConfigChanged(t *testing.T) {
 	if rp.idleConnTimeout != config.Duration(9*time.Second) {
 		t.Fatalf("expected idleConnTimeout=9s, got %s", rp.idleConnTimeout)
 	}
+	transport, ok := rp.rp.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("expected *http.Transport, got %T", rp.rp.Transport)
+	}
+	if transport.IdleConnTimeout != 9*time.Second {
+		t.Fatalf("expected transport IdleConnTimeout=9s, got %s", transport.IdleConnTimeout)
+	}
 
 	if proxyConfigChanged(&cp, rp) {
 		t.Fatal("expected proxyConfigChanged=false for identical ConnectionPool")
