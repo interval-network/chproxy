@@ -78,7 +78,7 @@ func newReverseProxy(cfgCp *config.ConnectionPool) *reverseProxy {
 		},
 		reloadSignal:        make(chan struct{}),
 		reloadWG:            sync.WaitGroup{},
-		maxIdleConns:        cfgCp.MaxIdleConnsPerHost,
+		maxIdleConns:        cfgCp.MaxIdleConns,
 		maxIdleConnsPerHost: cfgCp.MaxIdleConnsPerHost,
 	}
 }
@@ -708,6 +708,36 @@ func (rp *reverseProxy) applyConfig(cfg *config.Config) error {
 	rp.lock.Unlock()
 
 	return nil
+}
+
+// close safely stops reload goroutines, closes caches, and releases idle transport connections.
+func (rp *reverseProxy) close() {
+	rp.configLock.Lock()
+	defer rp.configLock.Unlock()
+
+	rp.lock.Lock()
+	caches := rp.caches
+	rp.caches = nil
+	rp.lock.Unlock()
+
+	for name, c := range caches {
+		if err := c.Close(); err != nil {
+			log.Errorf("error closing cache %q: %s", name, err)
+		}
+	}
+
+	if rp.reloadSignal != nil {
+		select {
+		case <-rp.reloadSignal:
+		default:
+			close(rp.reloadSignal)
+		}
+	}
+	rp.reloadWG.Wait()
+
+	if transport, ok := rp.rp.Transport.(*http.Transport); ok {
+		transport.CloseIdleConnections()
+	}
 }
 
 func initTempCaches(caches map[string]*cache.AsyncCache, transactionsTimeout config.Duration, cfg []config.Cache) error {

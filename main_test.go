@@ -1323,6 +1323,108 @@ func TestReloadConfig(t *testing.T) {
 	}
 }
 
+func TestProxyConfigChanged(t *testing.T) {
+	origProxy := proxy
+	t.Cleanup(func() { proxy = origProxy })
+
+	// Set global proxy to a distinct config to ensure proxyConfigChanged inspects rp, not global proxy.
+	proxy = newReverseProxy(&config.ConnectionPool{
+		MaxIdleConns:        999,
+		MaxIdleConnsPerHost: 888,
+	})
+
+	cp := config.ConnectionPool{
+		MaxIdleConns:        100,
+		MaxIdleConnsPerHost: 10,
+	}
+	rp := newReverseProxy(&cp)
+	if rp.maxIdleConns != 100 {
+		t.Fatalf("expected maxIdleConns=100, got %d", rp.maxIdleConns)
+	}
+	if rp.maxIdleConnsPerHost != 10 {
+		t.Fatalf("expected maxIdleConnsPerHost=10, got %d", rp.maxIdleConnsPerHost)
+	}
+
+	if proxyConfigChanged(&cp, rp) {
+		t.Fatal("expected proxyConfigChanged=false for identical ConnectionPool")
+	}
+
+	changedMaxIdle := cp
+	changedMaxIdle.MaxIdleConns = 200
+	if !proxyConfigChanged(&changedMaxIdle, rp) {
+		t.Fatal("expected proxyConfigChanged=true when MaxIdleConns changes")
+	}
+
+	changedPerHost := cp
+	changedPerHost.MaxIdleConnsPerHost = 20
+	if !proxyConfigChanged(&changedPerHost, rp) {
+		t.Fatal("expected proxyConfigChanged=true when MaxIdleConnsPerHost changes")
+	}
+}
+
+func TestApplyConfig_AtomicReload(t *testing.T) {
+	origProxy := proxy
+	t.Cleanup(func() {
+		if proxy != nil && proxy != origProxy {
+			close(proxy.reloadSignal)
+			proxy.reloadWG.Wait()
+		}
+		proxy = origProxy
+	})
+	proxy = nil
+
+	validCfg, err := config.LoadFile("testdata/http.yml")
+	checkErr(t, err)
+	validCfg.ConnectionPool.MaxIdleConns = 100
+	validCfg.ConnectionPool.MaxIdleConnsPerHost = 10
+
+	checkErr(t, applyConfig(validCfg))
+	oldProxy := proxy
+	oldSignal := oldProxy.reloadSignal
+
+	// Reload with changed connection pool AND an invalid cache path so newProxy.applyConfig fails.
+	badCfg, err := config.LoadFile("testdata/http.yml")
+	checkErr(t, err)
+	badCfg.ConnectionPool.MaxIdleConns = 200
+	badCfg.Caches = []config.Cache{
+		{
+			Name: "invalid_mode",
+			Mode: "unsupported_mode",
+		},
+	}
+
+	if err := applyConfig(badCfg); err == nil {
+		t.Fatal("expected applyConfig to fail for invalid cache mode")
+	}
+	if proxy != oldProxy {
+		t.Fatal("expected existing proxy to remain active after failed reload")
+	}
+	select {
+	case <-oldSignal:
+		t.Fatal("expected old proxy reloadSignal to remain open after failed reload")
+	default:
+	}
+
+	// Now reload with a valid config and changed connection pool: proxy should swap and old signal close.
+	nextCfg, err := config.LoadFile("testdata/http.yml")
+	checkErr(t, err)
+	nextCfg.ConnectionPool.MaxIdleConns = 250
+	nextCfg.ConnectionPool.MaxIdleConnsPerHost = 10
+
+	checkErr(t, applyConfig(nextCfg))
+	if proxy == oldProxy {
+		t.Fatal("expected proxy to be replaced after valid ConnectionPool change")
+	}
+	if proxy.maxIdleConns != 250 {
+		t.Fatalf("expected new proxy maxIdleConns=250, got %d", proxy.maxIdleConns)
+	}
+	select {
+	case <-oldSignal:
+	default:
+		t.Fatal("expected old proxy reloadSignal to be closed after successful swap")
+	}
+}
+
 func checkErr(t *testing.T, err error) {
 	if err != nil {
 		t.Fatalf("unexpected error: %s", err)
