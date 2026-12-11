@@ -46,6 +46,7 @@ type reverseProxy struct {
 	hasWildcarded       bool
 	maxIdleConns        int
 	maxIdleConnsPerHost int
+	idleConnTimeout     config.Duration
 	maxErrorReasonSize  int64
 }
 
@@ -62,7 +63,7 @@ func newReverseProxy(cfgCp *config.ConnectionPool) *reverseProxy {
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          cfgCp.MaxIdleConns,
 		MaxIdleConnsPerHost:   cfgCp.MaxIdleConnsPerHost,
-		IdleConnTimeout:       90 * time.Second,
+		IdleConnTimeout:       time.Duration(cfgCp.IdleConnTimeout),
 		TLSHandshakeTimeout:   10 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
@@ -80,6 +81,7 @@ func newReverseProxy(cfgCp *config.ConnectionPool) *reverseProxy {
 		reloadWG:            sync.WaitGroup{},
 		maxIdleConns:        cfgCp.MaxIdleConns,
 		maxIdleConnsPerHost: cfgCp.MaxIdleConnsPerHost,
+		idleConnTimeout:     cfgCp.IdleConnTimeout,
 	}
 }
 

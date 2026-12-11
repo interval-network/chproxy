@@ -1336,6 +1336,7 @@ func TestProxyConfigChanged(t *testing.T) {
 	cp := config.ConnectionPool{
 		MaxIdleConns:        100,
 		MaxIdleConnsPerHost: 10,
+		IdleConnTimeout:     config.Duration(9 * time.Second),
 	}
 	rp := newReverseProxy(&cp)
 	if rp.maxIdleConns != 100 {
@@ -1343,6 +1344,16 @@ func TestProxyConfigChanged(t *testing.T) {
 	}
 	if rp.maxIdleConnsPerHost != 10 {
 		t.Fatalf("expected maxIdleConnsPerHost=10, got %d", rp.maxIdleConnsPerHost)
+	}
+	if rp.idleConnTimeout != config.Duration(9*time.Second) {
+		t.Fatalf("expected idleConnTimeout=9s, got %s", rp.idleConnTimeout)
+	}
+	transport, ok := rp.rp.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("expected *http.Transport, got %T", rp.rp.Transport)
+	}
+	if transport.IdleConnTimeout != 9*time.Second {
+		t.Fatalf("expected transport IdleConnTimeout=9s, got %s", transport.IdleConnTimeout)
 	}
 
 	if proxyConfigChanged(&cp, rp) {
@@ -1359,6 +1370,12 @@ func TestProxyConfigChanged(t *testing.T) {
 	changedPerHost.MaxIdleConnsPerHost = 20
 	if !proxyConfigChanged(&changedPerHost, rp) {
 		t.Fatal("expected proxyConfigChanged=true when MaxIdleConnsPerHost changes")
+	}
+
+	changedIdleTimeout := cp
+	changedIdleTimeout.IdleConnTimeout = config.Duration(5 * time.Second)
+	if !proxyConfigChanged(&changedIdleTimeout, rp) {
+		t.Fatal("expected proxyConfigChanged=true when IdleConnTimeout changes")
 	}
 }
 
