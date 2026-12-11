@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/mohae/deepcopy"
+	"go.yaml.in/yaml/v2"
 	"golang.org/x/crypto/acme/autocert"
-	"gopkg.in/yaml.v2"
 )
 
 var (
