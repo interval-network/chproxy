@@ -304,13 +304,11 @@ func applyConfig(cfg *config.Config) error {
 	if needNewProxy {
 		newProxy := newReverseProxy(&cfg.ConnectionPool)
 		if err := newProxy.applyConfig(cfg); err != nil {
-			close(newProxy.reloadSignal)
-			newProxy.reloadWG.Wait()
+			newProxy.close()
 			return err
 		}
 		if proxy != nil {
-			close(proxy.reloadSignal)
-			proxy.reloadWG.Wait()
+			proxy.close()
 		}
 		proxy = newProxy
 	} else {
