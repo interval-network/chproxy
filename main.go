@@ -88,20 +88,23 @@ func main() {
 
 	notifyReady()
 
-	var httpServer, httpsServer *http.Server
-	serverErrors := make(chan error, 2)
+	httpServer, httpsServer, serverErrors := startServers(server)
 
+	if err := waitForShutdownSignal(httpServer, httpsServer, serverErrors); err != nil {
+		log.Errorf("Shutdown error: %s", err)
+		os.Exit(1)
+	}
+}
+
+func startServers(server config.Server) (httpServer, httpsServer *http.Server, serverErrors chan error) {
+	serverErrors = make(chan error, 2)
 	if len(server.HTTPS.ListenAddr) != 0 {
 		httpsServer = startTLSServer(server.HTTPS, serverErrors)
 	}
 	if len(server.HTTP.ListenAddr) != 0 {
 		httpServer = startHTTPServer(server.HTTP, serverErrors)
 	}
-
-	if err := waitForShutdownSignal(httpServer, httpsServer, serverErrors); err != nil {
-		log.Errorf("Shutdown error: %s", err)
-		os.Exit(1)
-	}
+	return httpServer, httpsServer, serverErrors
 }
 
 // getGracefulShutdownTimeout returns the graceful shutdown timeout from config.
@@ -152,8 +155,33 @@ func waitForShutdownSignal(httpServer, httpsServer *http.Server, serverErrors <-
 		log.Infof("Shutdown signal received")
 		return gracefulShutdown(httpServer, httpsServer, serverErrors)
 	}
+}
 
-	return nil
+func drainServerErrors(ctx context.Context, serverErrors <-chan error) {
+	for {
+		select {
+		case err, ok := <-serverErrors:
+			if !ok {
+				return
+			}
+			if err != nil {
+				log.Errorf("Server error during shutdown: %s", err)
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func logShutdownResult(initialConns, finalConns int64) {
+	switch {
+	case finalConns > 0:
+		log.Errorf("Graceful shutdown completed with %d open connections still active", finalConns)
+	case initialConns > 0:
+		log.Infof("Graceful shutdown completed successfully (all connections closed)")
+	default:
+		log.Infof("Graceful shutdown completed successfully")
+	}
 }
 
 // gracefulShutdown performs graceful shutdown of HTTP servers
@@ -165,21 +193,7 @@ func gracefulShutdown(httpServer, httpsServer *http.Server, serverErrors <-chan 
 	ctx, cancel := context.WithTimeout(context.Background(), gracefulShutdownTimeout)
 	defer cancel()
 
-	go func() {
-		for {
-			select {
-			case err, ok := <-serverErrors:
-				if !ok {
-					return
-				}
-				if err != nil {
-					log.Errorf("Server error during shutdown: %s", err)
-				}
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
+	go drainServerErrors(ctx, serverErrors)
 
 	// Shutdown servers concurrently
 	var wg sync.WaitGroup
@@ -225,20 +239,12 @@ func gracefulShutdown(httpServer, httpsServer *http.Server, serverErrors <-chan 
 		if joinedErrs != nil {
 			return fmt.Errorf("shutdown completed with errors (remaining open connections: %d): %w", finalConns, joinedErrs)
 		}
-		if finalConns > 0 {
-			log.Errorf("Graceful shutdown completed with %d open connections still active", finalConns)
-		} else if initialConns > 0 {
-			log.Infof("Graceful shutdown completed successfully (all connections closed)")
-		} else {
-			log.Infof("Graceful shutdown completed successfully")
-		}
+		logShutdownResult(initialConns, finalConns)
 		return nil
 	case <-ctx.Done():
 		remainingConns := activeConnections.Load()
 		return fmt.Errorf("shutdown timeout exceeded with %d open connections still active", remainingConns)
 	}
-
-	return nil
 }
 
 var autocertManager *autocert.Manager
@@ -353,6 +359,7 @@ func newServer(ln net.Listener, h http.Handler, cfg config.TimeoutCfg) *http.Ser
 			case http.StateClosed, http.StateHijacked:
 				activeConnections.Add(-1)
 				log.Debugf("Connection closed from %s (active: %d)", conn.RemoteAddr(), activeConnections.Load())
+			case http.StateActive, http.StateIdle:
 			}
 		},
 		// Suppress error logging from the server, since chproxy
