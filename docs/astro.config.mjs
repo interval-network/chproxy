@@ -1,17 +1,19 @@
 import { defineConfig } from 'astro/config';
+import { unified } from '@astrojs/markdown-remark';
 import starlight from '@astrojs/starlight';
 
 // https://astro.build/config
 export default defineConfig({
 	site: 'https://www.chproxy.org',
+	markdown: { processor: unified() },
 	integrations: [
 		starlight({
 			title: 'Chproxy',
 			description: 'Chproxy is an HTTP proxy and load balancer for ClickHouse',
-			social: {
-				github: 'https://github.com/ContentSquare/chproxy',
-				twitter: 'https://twitter.com/contentsquarerd'
-			},
+			social: [
+				{ icon: 'github', label: 'GitHub', href: 'https://github.com/ContentSquare/chproxy' },
+				{ icon: 'twitter', label: 'Twitter', href: 'https://twitter.com/contentsquarerd' },
+			],
 			editLink: {
 				baseUrl: 'https://github.com/ContentSquare/chproxy/edit/master/docs/',
 			},
@@ -51,11 +53,11 @@ export default defineConfig({
 				},
 				{
 					label: 'Configuration',
-					autogenerate: { directory: 'configuration' }
+					items: [{ autogenerate: { directory: 'configuration' } }]
 				},
 				{
 					label: 'Use cases',
-					autogenerate: { directory: 'use-cases' }
+					items: [{ autogenerate: { directory: 'use-cases' } }]
 				},
 			],
 		}),

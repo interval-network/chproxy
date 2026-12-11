@@ -1,6 +1,7 @@
-FROM debian:12
+FROM alpine:3.25
 
-RUN apt update && apt install -y ca-certificates curl
+RUN apk upgrade --no-cache && \
+    apk add --no-cache ca-certificates curl
 
 COPY chproxy /
 

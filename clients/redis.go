@@ -3,6 +3,7 @@ package clients
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/contentsquare/chproxy/config"
 	"github.com/redis/go-redis/v9"
@@ -14,8 +15,12 @@ func NewRedisClient(cfg config.RedisCacheConfig) (redis.UniversalClient, error) 
 		Username:   cfg.Username,
 		Password:   cfg.Password,
 		PoolSize:   cfg.PoolSize,
-		MaxRetries: 7, // default value = 3, since MinRetryBackoff = 8 msec & MinRetryBackoff = 512 msec
-		// the redis client will wait up to 1016 msec btw the 7 tries
+		MaxRetries: 7,
+		// Preserve the Redis cache's timeout and retry defaults across the client upgrade.
+		ReadTimeout:     3 * time.Second,
+		DialerRetries:   1,
+		MinRetryBackoff: 8 * time.Millisecond,
+		MaxRetryBackoff: 512 * time.Millisecond,
 	}
 
 	if len(cfg.Addresses) == 1 {
